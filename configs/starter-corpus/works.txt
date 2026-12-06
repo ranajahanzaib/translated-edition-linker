@@ -1,0 +1,6 @@
+# Work IDs are seed candidates; resolve from live Open Library before ingestion.
+OL263420W # The Little Prince
+OL102749W # The Stranger
+OL15472W # The Trial
+OL166894W # Crime and Punishment
+OL_count_of_monte_cristo # Count of Monte Cristo (must resolve)

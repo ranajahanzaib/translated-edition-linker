@@ -1,76 +1,53 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Environment files and local credentials
+.env
+.env.*
+!.env.example
 
-# Dependencies
-node_modules
-test/node_modules
-.pnp
-.pnp.js
-
-# Testing
-coverage
-.nyc_output
-test/**/out*
-test/**/next-env.d.ts
-.DS_Store
-e2e-tests
-test/tmp/**
-
-
-# Production
-build
-dist
-.next
-target
-.out
-
-# Editors
-**/.idea
-**/.#*
-
-# Examples
-examples/**/out
-examples/**/.env*.local
-
-pr-stats.md
-test-timings.json
-
-# Vercel
-.vercel
-.now
-
-# Cache
+# Local dependencies and caches
+.cache/
+node_modules/
+.pnpm-store/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage/
 *.tsbuildinfo
 
-# Misc
-.DS_Store
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+# Build output
+.next/
+.turbo/
+target/
+dist/
+build/
+.out/
 
-# Logs
+# Acquired or generated datasets and analytical artifacts
+/data/raw/**
+/data/interim/**
+/data/processed/**
+/data/manifests/**
+/data/quarantine/**
+!/data/raw/.gitkeep
+!/data/interim/.gitkeep
+!/data/processed/.gitkeep
+!/data/manifests/.gitkeep
+!/data/quarantine/.gitkeep
+
+# Local planning material and supplied design references
+PLAN.md
+reference-designs/
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs and process files
 *.log
 pids
-*.cpuprofile
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-
-# Firebase
-.firebase
-
-# Flutter
-.dart_tool
-.idea
-.pub-cache
-.packages
-
-# Comment following line if you'd like to commit and push google-services.json to GitHub
-*google-services.json
-
-# Python
-venv
-
-PLAN.md
