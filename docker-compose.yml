@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: literary_lineage
+      POSTGRES_USER: literary
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting PostgreSQL}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      [
+        "postgres_data:/var/lib/postgresql/data",
+        "./database/migrations:/docker-entrypoint-initdb.d:ro",
+      ]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U literary -d literary_lineage"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  postgres_data:

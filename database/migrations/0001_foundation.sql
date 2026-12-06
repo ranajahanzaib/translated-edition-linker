@@ -1,0 +1,14 @@
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE TABLE dataset_snapshots (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source text NOT NULL, source_revision text, source_url text NOT NULL, retrieved_at timestamptz NOT NULL, sha256 text NOT NULL, byte_count bigint NOT NULL CHECK(byte_count >= 0), parser_version text NOT NULL, configuration jsonb NOT NULL DEFAULT '{}', status text NOT NULL CHECK(status IN ('staged','active','failed')), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE ingestion_jobs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), snapshot_id uuid REFERENCES dataset_snapshots, mode text NOT NULL, status text NOT NULL, records_seen bigint NOT NULL DEFAULT 0, records_written bigint NOT NULL DEFAULT 0, error jsonb, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz);
+CREATE TABLE raw_source_records (id bigserial PRIMARY KEY, snapshot_id uuid NOT NULL REFERENCES dataset_snapshots, source_key text NOT NULL, record jsonb NOT NULL, UNIQUE(snapshot_id, source_key));
+CREATE TABLE source_entities (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source text NOT NULL, source_key text NOT NULL, entity_type text NOT NULL, raw_record_id bigint REFERENCES raw_source_records, UNIQUE(source,source_key));
+CREATE TABLE works (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE work_titles (id bigserial PRIMARY KEY, work_id uuid NOT NULL REFERENCES works, title text NOT NULL, language_code text, title_type text NOT NULL DEFAULT 'title');
+CREATE INDEX work_titles_trgm_idx ON work_titles USING gin(title gin_trgm_ops);
+CREATE TABLE expressions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), work_id uuid NOT NULL REFERENCES works, language_code text, status text NOT NULL DEFAULT 'unresolved');
+CREATE TABLE editions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_entity_id uuid REFERENCES source_entities, expression_id uuid REFERENCES expressions, publication_date text, date_precision text, metadata jsonb NOT NULL DEFAULT '{}');
+CREATE TABLE people (id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+CREATE TABLE contributor_credits (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), edition_id uuid NOT NULL REFERENCES editions, person_id uuid REFERENCES people, name_as_recorded text NOT NULL, role text NOT NULL, source_entity_id uuid REFERENCES source_entities);
+CREATE TABLE relationships (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), from_entity uuid NOT NULL, to_entity uuid NOT NULL, relationship_type text NOT NULL, status text NOT NULL, algorithm_version text NOT NULL, snapshot_id uuid NOT NULL REFERENCES dataset_snapshots, CHECK(from_entity <> to_entity));
+CREATE TABLE relationship_evidence (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), relationship_id uuid NOT NULL REFERENCES relationships, source_entity_id uuid REFERENCES source_entities, evidence_type text NOT NULL, excerpt text, metadata jsonb NOT NULL DEFAULT '{}');
