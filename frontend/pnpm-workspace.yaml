@@ -1,0 +1,7 @@
+packages:
+  - .
+
+overrides:
+  caniuse-lite@*: 1.0.30001829
+  flatted@*: 3.5.1
+  get-tsconfig@*: 4.14.3
