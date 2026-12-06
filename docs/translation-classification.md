@@ -1,0 +1,11 @@
+# Translation classification
+
+Normalization now runs the Python evidence classifier for each edition and carries the assessment in `editions.jsonl`, the edition API, and the human review queue. A non-empty Open Library `translation_of` string is treated as a source-title relationship assertion; it yields a low-confidence possible lead, not a confirmed translation. The classifier also records normalized `translated_from` and target-language values when they identify exactly one source and one target language. Translator-credit mentions remain candidates. Multiple source or target languages are retained, but no pair is guessed. Open Library defines `translation_of` as a string and `translated_from` as a language list in its [edition schema](https://openlibrary.org/type/edition).
+
+Evidence from the same edition record shares one independence group, so copied fields do not accumulate as independent corroboration. The assessment exposes supporting and contradictory evidence and can retain coexisting version relationships. Labels and 0–100 scores are unvalidated heuristics, not review decisions or calibrated probabilities. Review decisions remain separate from the assessment.
+
+The candidate rule does not classify reprints, revisions, adaptations, abridgements, bilingual publications, or indirect translations. Edition language differences and title similarity are not sufficient evidence. The interface labels candidate edges explicitly, and source-linked edition membership is not counted as a translation.
+
+To classify an explicitly prepared evidence array, run `uv run literary-pipeline classify --source-language fr --target-language en < evidence.json` or use `make classify-translations` and provide JSON on standard input. Each evidence item names its type, source, source identifier, and detail. Use `independence_group` when multiple records reproduce the same upstream assertion; records from one independent group contribute only their strongest positive evidence weight.
+
+The operational assessment currently uses only Open Library fields. It does not yet combine independent Wikidata corroboration, resolve expressions, classify reprints or adaptations, or have a manually reviewed work-disjoint benchmark. Those gaps prevent the scores from being interpreted as validated confidence.

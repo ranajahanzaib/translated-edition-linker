@@ -1,0 +1,9 @@
+# Bibliographic model
+
+A **work** is the intellectual creation represented by a catalog record. An **edition** is a publication record associated with a work by the source catalog. A **linguistic expression** is a particular textual realization, such as a translation or a revision. Several editions can publish the same expression, and one work can have several translations in the same language.
+
+The pipeline stores works and editions independently. A catalog edition-to-work link is retained as a source association; it does not identify an expression. Unreviewed editions have unresolved expression candidates and are not assigned invented expression records. An authenticated local reviewer can accept a translation assertion and create a stable expression identity, or explicitly assign the edition to an existing reviewed expression. Reuse is limited to expressions attached to the same target work and exact language-code set. These reviewed assignments create `edition -> expression -> work` graph paths. The original-language expression and intermediate translation paths remain unresolved unless separately evidenced and reviewed.
+
+Source fields such as `translation_of` and `translated_from` are retained with their original values. Normalized editions also carry a source-record-level evidence assessment. A title-based lead is represented as `RELATED_VERSION_OF` and requires review; the assessment does not establish an expression identity. An Open Library edition-to-work association uses `CATALOG_WORK_ASSOCIATION`, not `EDITION_OF`. `EDITION_OF` is reserved for a reviewed edition-to-expression assignment, and `EXPRESSION_OF` links that expression to its work. The title assertion itself never becomes a `TRANSLATION_OF` edge between an edition and a work.
+
+Dates retain source precision. Missing values remain missing; a year-only date is not converted to a day. Source language codes are retained alongside normalized language labels where available.

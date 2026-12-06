@@ -1,0 +1,9 @@
+# Architecture
+
+Literary Lineage is a local research prototype organized around source ingestion, normalized bibliographic records, analysis, persistence, an HTTP API, and a browser interface. Open Library is the current operational bibliographic source. Wikidata retrieval is targeted and bounded; the live query service may throttle requests.
+
+The starter path is `scripts/ingest_starter.py` → `src/literary_lineage/pipeline.py` → JSONL artifacts under `data/interim/`. `src/literary_lineage/graph.py` reports source-linked edition associations, unique-title review candidates, and explicitly supplied relationship records that include evidence. The optional PostgreSQL loader persists snapshots and normalized work and edition records. The Go API serves these artifacts, and the Next.js application consumes the API.
+
+Works, expressions, and editions are distinct entities. Catalog edition-to-work membership is a source association. A title in `translation_of` can produce a `RELATED_VERSION_OF` review candidate when it resolves to a unique work title; it is never an edition-to-work translation edge. Accepting a candidate creates a UUID expression group, and the reviewer can explicitly reuse a group only when work and exact language-code set match. The graph represents reviewed assignments as edition-to-expression (`EDITION_OF`) and expression-to-work (`EXPRESSION_OF`) edges. The source expression and intermediate paths are not inferred. A local bearer-token review workflow records decisions in an append-only JSONL file; decisions remain separate from source records, and the project does not have production deployment controls. Edition counts must not be read as translation counts.
+
+Acquisition is opt-in. Starter ingestion caps total source bytes at 4.8 GB, with a 100 MB default; tests and builds do not download bibliographic datasets. Local artifacts are ignored by Git.

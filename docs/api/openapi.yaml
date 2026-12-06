@@ -1,0 +1,231 @@
+openapi: 3.1.0
+info:
+  title: Literary Lineage API
+  version: 0.1.0
+  description: Search and browse source-attributed work records from the configured normalized snapshot.
+servers:
+  - url: http://localhost:8080
+paths:
+  /health:
+    get:
+      summary: Process health
+      responses:
+        '200': { description: Process is running }
+  /ready:
+    get:
+      summary: Data readiness
+      responses:
+        '200': { description: Normalized corpus is loaded }
+        '503': { description: WORKS_JSONL is not configured }
+  /api/v1/overview:
+    get:
+      summary: Snapshot records, candidates, and accepted review-link counts
+      responses:
+        '200': { description: Work and edition record counts, source-linked edition associations, candidate totals, accepted human review links, and represented language-code count. Candidate assertions are not confirmed translations. }
+  /api/v1/datasets:
+    get:
+      summary: List available bounded dataset manifests
+      responses:
+        '200': { description: Dataset manifest summary with retrieval time, acquisition bytes, manifest checksum, record counts, and bounded failure examples; unavailable state is explicit }
+  /api/v1/datasets/{datasetID}:
+    get:
+      summary: Retrieve the Open Library starter manifest summary
+      parameters:
+        - { name: datasetID, in: path, required: true, schema: { type: string, enum: [openlibrary-starter] } }
+      responses:
+        '200': { description: Manifest details with counts and bounded error examples }
+        '404': { description: Dataset identifier not found }
+        '503': { description: Configured manifest is unavailable or invalid }
+  /api/v1/quality:
+    get:
+      summary: Summarize normalized source-field presence in the loaded snapshot
+      responses:
+        '200': { description: Work and edition record counts, field-presence totals, language-code counts, and interpretation caveats. No candidate count is treated as an estimate of attribution completeness. }
+  /api/v1/works:
+    get:
+      summary: Search and paginate normalized work records
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: limit, in: query, schema: { type: integer, enum: [20, 50, 100], default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Matching works, total count, next offset, and snapshot identifier }
+        '400': { description: Invalid limit or offset }
+  /api/v1/search:
+    get:
+      summary: Search by title or Open Library identifier
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200': { description: At most 50 matching source records }
+        '400': { description: Query exceeds the supported length }
+
+  /api/v1/editions:
+    get:
+      summary: Search and paginate source edition records
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: limit, in: query, schema: { type: integer, enum: [20, 50, 100], default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Edition rows with source fields and an inspectable translation evidence assessment; scores are unvalidated heuristics and do not confirm relationships }
+        '400': { description: Invalid query or pagination }
+
+  /api/v1/exports/editions:
+    get:
+      summary: Export a bounded set of edition metadata
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: Filter by edition title or source identifier }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 } }
+      responses:
+        '200': { description: Snapshot-scoped edition metadata with filters, export count, truncation state, and methodology version. CSV responses carry equivalent metadata in response headers. }
+        '400': { description: Unsupported format, query length, or export limit }
+
+  /api/v1/exports/attribution:
+    get:
+      summary: Export unresolved source-attributed credit candidates
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: Filter by recorded name or edition title }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 } }
+      responses:
+        '200': { description: Snapshot-scoped credit candidates with source evidence and unresolved identity status }
+        '400': { description: Unsupported format, query length, or export limit }
+
+  /api/v1/exports/timeline:
+    get:
+      summary: Export source-recorded edition publication dates
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: Filter by edition title or source identifier }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 } }
+      responses:
+        '200': { description: Snapshot-scoped source date values and recorded precision, without interpreting them as translation milestones }
+        '400': { description: Unsupported format, query length, or export limit }
+
+  /api/v1/exports/language-flows:
+    get:
+      summary: Export source-declared language-pair candidate statistics
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+        - { name: q, in: query, schema: { type: string, maxLength: 20 }, description: Filter by source or target language code }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 } }
+      responses:
+        '200': { description: Snapshot-scoped language-pair rows with candidate measure and edition-level source evidence }
+        '400': { description: Unsupported format, query length, or export limit }
+
+  /api/v1/reviews:
+    get:
+      summary: List unique exact-title translation candidates and review status
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, reviewed, all], default: open } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 10000, default: 0 } }
+      responses:
+        '200': { description: Snapshot-backed candidate review page with source-record evidence assessment and immutable decision history summary, total, and next offset }
+        '400': { description: Invalid status, limit, or offset }
+  /api/v1/reviews/{candidate_id}/decision:
+    post:
+      summary: Append an authenticated local review decision
+      parameters:
+        - { name: candidate_id, in: path, required: true, schema: { type: string } }
+      security:
+        - localBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, reason]
+              properties:
+                action: { type: string, enum: [accept, reject, reclassify, keep_separate, mark_unresolved] }
+                relationship: { type: string, maxLength: 80 }
+                expression_id: { type: string, format: uuid, description: Existing reviewed expression group with matching target work and exact language set; omit to create one }
+                reason: { type: string, minLength: 5, maxLength: 2000 }
+  /api/v1/expressions:
+    get:
+      summary: List expression groups created by accepted review decisions
+      parameters:
+        - { name: work_id, in: query, schema: { type: string, maxLength: 200 }, description: Filter groups by target work source identifier }
+      responses:
+        '200': { description: Stable expression identifiers with target work, exact language set, assigned edition identifiers, and review status }
+        '400': { description: work_id exceeds the supported length }
+      responses:
+        '201': { description: Decision appended to local history }
+        '400': { description: Invalid action, rationale, or relationship }
+        '401': { description: Bearer token missing or invalid }
+        '404': { description: Candidate identifier not found }
+        '503': { description: Review storage or authentication is not configured }
+
+  /api/v1/languages:
+    get:
+      summary: Summarize languages recorded on editions
+      responses:
+        '200': { description: Counts edition records per language code; these are not translation counts or language flows }
+  /api/v1/languages/flows:
+    get:
+      summary: Aggregate source-declared language-pair candidate records
+      responses:
+        '200': { description: Edition records carrying both translated_from and target language codes, with source evidence and candidate interpretation }
+  /api/v1/languages/matrix:
+    get:
+      summary: Return the source-declared language-pair matrix data
+      responses:
+        '200': { description: Same snapshot-scoped source language pair rows as the flows endpoint; not confirmed translation counts }
+  /api/v1/translators:
+    get:
+      summary: List source-attributed translator credit candidates
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200': { description: Candidate names and linking edition records; names are not resolved person identities }
+        '400': { description: Query exceeds supported length }
+  /api/v1/works/{workID}:
+    get:
+      summary: Retrieve one source work record
+      parameters:
+        - { name: workID, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Source-attributed work record }
+        '404': { description: Work identifier not found }
+  /api/v1/works/{workID}/editions:
+    get:
+      summary: List editions associated with one work
+      parameters:
+        - { name: workID, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Edition records for this work }
+  /api/v1/works/{workID}/translations:
+    get:
+      summary: List unique title-assertion candidates targeting a work
+      parameters:
+        - { name: workID, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Source assertion candidates with edition metadata and latest review decision, if any }
+        '404': { description: Work identifier not found }
+  /api/v1/works/{workID}/evidence:
+    get:
+      summary: List evidence-bearing edition assertions for a work
+      parameters:
+        - { name: workID, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Translator credit candidates and source translation fields, explicitly unconfirmed }
+  /api/v1/graph:
+    get:
+      summary: Retrieve a bounded graph of works, editions, and evidence edges
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 10, maximum: 500, default: 200 } }
+        - { name: work_id, in: query, schema: { type: string, maxLength: 200 }, description: Return one work, its associated editions, and directly referenced candidate targets }
+      responses:
+        '200': { description: Bounded graph with catalog associations, related-version candidates, and reviewed edition-to-expression and expression-to-work assignments; title assertions are not translation edges }
+        '400': { description: Graph limit is outside the supported range }
+        '404': { description: Requested work_id is not present in the loaded snapshot }
+
+components:
+  securitySchemes:
+    localBearer:
+      type: http
+      scheme: bearer
+      description: Local review token configured with REVIEW_API_TOKEN
