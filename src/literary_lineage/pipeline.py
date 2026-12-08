@@ -4,14 +4,17 @@ import json
 import re
 from pathlib import Path
 from .core import assess_edition_translation, normalize_title, normalize_language
+from .wikidata import load_wikidata_index
 
-def normalize_snapshot(source: Path, output: Path) -> dict:
+def normalize_snapshot(source: Path, output: Path, wikidata_dir: Path | None = Path("data/processed/wikidata")) -> dict:
     manifest_path=source/"manifest.json"; manifest=json.loads(manifest_path.read_text()); works=[]; editions=[]
+    wikidata_index=load_wikidata_index(wikidata_dir)
     for row in manifest.get("records",[]):
         if row.get("kind")=="work":
             data=json.loads((source/(row["key"].rsplit("/",1)[-1]+".json")).read_text()); key=data.get("key"); title=data.get("title")
             if not isinstance(key,str) or not key.startswith("/works/OL") or not key.endswith("W") or not isinstance(title,str) or not title.strip(): continue
-            works.append({"source":"openlibrary","source_id":key,"title":title,"normalized_title":normalize_title(title),"first_publish_date":data.get("first_publish_date"),"authors":data.get("authors",[]),"subjects":data.get("subjects",[]),"source_manifest":str(manifest_path)})
+            wd=wikidata_index.get(key)
+            works.append({"source":"openlibrary","source_id":key,"title":title,"normalized_title":normalize_title(title),"first_publish_date":data.get("first_publish_date"),"authors":data.get("authors",[]),"subjects":data.get("subjects",[]),"wikidata_qid":wd.get("work_qid") if wd else None,"source_manifest":str(manifest_path)})
         elif row.get("kind")=="edition":
             raw=(source/(row["key"].rsplit("/",1)[-1]+".json"))
             if not raw.exists(): continue
@@ -37,7 +40,7 @@ def normalize_snapshot(source: Path, output: Path) -> dict:
                 if explicit_role or statement_support:
                     credits.append({"name_as_recorded":name.strip(),"role_as_recorded":role,"extraction_method":"structured_role" if explicit_role else "by_statement_name_match","confidence_category":"source_attributed_candidate","evidence":{"source_id":key,"by_statement":by_statement if statement_support else None,"contribution":item}})
             edition={"source":"openlibrary","source_id":key,"work_source_id":row.get("work_key"),"title":title,"normalized_title":normalize_title(title) if isinstance(title,str) else "","publication_date":data.get("publish_date"),"languages":sorted(set(language_codes)),"contributions":contributions,"translator_credit_candidates":credits,"by_statement":by_statement,"translation_of":data.get("translation_of"),"translated_from":data.get("translated_from"),"notes":data.get("notes"),"source_url":row.get("url"),"source_manifest":str(manifest_path)}
-            edition["translation_assessment"]=assess_edition_translation(edition)
+            edition["translation_assessment"]=assess_edition_translation(edition, wikidata_context=wikidata_index.get(str(row.get("work_key") or "")))
             editions.append(edition)
     output.parent.mkdir(parents=True,exist_ok=True)
     for name,rows in (("works",works),("editions",editions)):

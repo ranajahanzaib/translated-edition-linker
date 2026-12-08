@@ -208,8 +208,8 @@ def classify_translation(
     )
 
 
-def assess_edition_translation(edition: dict) -> dict:
-    """Classify only source-declared evidence on one edition; never resolve identity."""
+def assess_edition_translation(edition: dict, wikidata_context: dict | None = None) -> dict:
+    """Classify source-declared evidence on one edition, optionally corroborated by Wikidata."""
     source_id = str(edition.get("source_id") or "")
     group = f"openlibrary:{source_id}" if source_id else "openlibrary:unidentified-edition"
     evidence: list[Evidence] = []
@@ -259,6 +259,51 @@ def assess_edition_translation(edition: dict) -> dict:
                 independence_group=group,
             ))
 
+    matched_wikidata_statements: list[dict] = []
+    if isinstance(wikidata_context, dict):
+        work_qid = str(wikidata_context.get("work_qid") or "").strip()
+        wd_group = f"wikidata:{work_qid}" if work_qid else "wikidata:unidentified-work"
+        edition_translator_names = {
+            normalize_title(str(c.get("name_as_recorded") or ""))
+            for c in edition.get("translator_credit_candidates", [])
+            if isinstance(c, dict) and str(c.get("name_as_recorded") or "").strip()
+        }
+        for stmt in wikidata_context.get("statements", []):
+            if not isinstance(stmt, dict) or stmt.get("rank") == "deprecated":
+                continue
+            stmt_lang = normalize_language(stmt.get("language_label"))
+            if stmt_lang and target_codes and stmt_lang not in target_codes:
+                continue
+            matched_wikidata_statements.append(stmt)
+            stmt_id = str(stmt.get("version_qid") or work_qid or "wikidata")
+            evidence.append(Evidence(
+                evidence_type=EvidenceType.CROSS_SOURCE_CORROBORATION,
+                source="Wikidata",
+                source_id=stmt_id,
+                detail=f"Wikidata {stmt.get('property', 'P747')} rank={stmt.get('rank', 'normal')}",
+                independence_group=wd_group,
+            ))
+            wd_translator = str(stmt.get("translator_label") or "").strip()
+            wd_translator_qid = str(stmt.get("translator_qid") or "").strip()
+            if wd_translator:
+                wd_norm = normalize_title(wd_translator)
+                if edition_translator_names and wd_norm and wd_norm not in edition_translator_names:
+                    evidence.append(Evidence(
+                        evidence_type=EvidenceType.CONTRADICTORY,
+                        source="Wikidata",
+                        source_id=wd_translator_qid or stmt_id,
+                        detail=f"Wikidata P655 translator '{wd_translator}' differs from Open Library credit",
+                        independence_group=wd_group,
+                    ))
+                else:
+                    evidence.append(Evidence(
+                        evidence_type=EvidenceType.VERIFIED_TRANSLATOR_CREDIT,
+                        source="Wikidata",
+                        source_id=wd_translator_qid or stmt_id,
+                        detail=f"Wikidata P655 translator: {wd_translator}",
+                        independence_group=wd_group,
+                    ))
+
     result = classify_translation(
         evidence,
         source_codes[0] if len(source_codes) == 1 else None,
@@ -268,6 +313,8 @@ def assess_edition_translation(edition: dict) -> dict:
     result["target_languages"] = target_codes
     result["review_status"] = "needs_review" if isinstance(assertion, str) and assertion.strip() else "unreviewed"
     result["source_record"] = source_id or None
+    if matched_wikidata_statements:
+        result["wikidata_statements"] = matched_wikidata_statements
     return result
 
 
