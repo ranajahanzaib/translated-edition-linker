@@ -6,6 +6,7 @@ from .graph import write_graph_report
 from .wikidata import extract
 from .postgres import load_works
 from .attribution import build_attribution_report
+from .evaluation import evaluate_classifier, load_benchmark
 
 def main():
     p=argparse.ArgumentParser(description="Literary Lineage source-backed processing tools")
@@ -15,6 +16,7 @@ def main():
     w=sub.add_parser("wikidata"); w.add_argument("--works",type=Path,default=Path("data/interim/works.jsonl")); w.add_argument("--output",type=Path,default=Path("data/processed/wikidata")); w.add_argument("--batch-size",type=int,default=5); w.add_argument("--max-bytes",type=int,default=20_000_000)
     db=sub.add_parser("load-postgres"); db.add_argument("--works",type=Path,default=Path("data/interim/works.jsonl")); db.add_argument("--manifest",type=Path,default=Path("data/processed/starter/manifest.json")); db.add_argument("--editions",type=Path,default=Path("data/interim/editions.jsonl"))
     attr=sub.add_parser("attribution"); attr.add_argument("--editions",type=Path,default=Path("data/interim/editions.jsonl")); attr.add_argument("--works",type=Path,default=Path("data/interim/works.jsonl")); attr.add_argument("--output",type=Path)
+    ev=sub.add_parser("evaluate"); ev.add_argument("--benchmark",type=Path,default=Path("data/benchmarks/translation_benchmark.jsonl")); ev.add_argument("--output",type=Path)
     c=sub.add_parser("classify"); c.add_argument("--source-language"); c.add_argument("--target-language")
     a=p.parse_args()
     if a.command=="normalize": print(json.dumps(normalize_snapshot(a.source,a.output),indent=2)); return
@@ -23,6 +25,11 @@ def main():
     if a.command=="load-postgres": print(json.dumps(load_works(a.works,a.manifest,editions_path=a.editions),indent=2)); return
     if a.command=="attribution":
         report=build_attribution_report(a.editions,a.works)
+        if a.output:
+            a.output.parent.mkdir(parents=True,exist_ok=True); a.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
+        print(json.dumps(report,indent=2)); return
+    if a.command=="evaluate":
+        report=evaluate_classifier(load_benchmark(a.benchmark))
         if a.output:
             a.output.parent.mkdir(parents=True,exist_ok=True); a.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
         print(json.dumps(report,indent=2)); return
