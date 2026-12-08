@@ -6,6 +6,7 @@ use tokio::{fs::File, io::AsyncWriteExt};
 use tracing::{info, warn};
 
 mod dump;
+mod partition;
 
 const ABSOLUTE_CAP: u64 = 4_800_000_000;
 #[derive(Parser)]
@@ -32,6 +33,12 @@ struct Args {
     max_output_bytes: u64,
     #[arg(long, default_value_t = 4_194_304, requires = "scan_dump")]
     max_record_line_bytes: usize,
+    #[arg(long, help = "Resume partial HTTP download using Range requests")]
+    resume: bool,
+    #[arg(long, help = "Optional directory for partitioned JSONL output")]
+    partition_dir: Option<PathBuf>,
+    #[arg(long, default_value_t = 1000)]
+    partition_size: usize,
 }
 
 fn is_allowed_source_url(value: &str) -> bool {
@@ -81,6 +88,44 @@ async fn main() -> Result<()> {
             }
         }))
         .build()?;
+    if let Some(part_dir) = &args.partition_dir {
+        let mut pw = partition::PartitionWriter::new(part_dir, args.partition_size)?;
+        let content = tokio::fs::read_to_string(&args.output).await?;
+        for line in content.lines().filter(|l| !l.trim().is_empty()) {
+            pw.write_record(line)?;
+        }
+        let manifest = pw.finish()?;
+        info!(
+            partitions = manifest.partitions.len(),
+            total = manifest.total_records,
+            "wrote partitioned output"
+        );
+    }
+    if args.resume && args.output.exists() {
+        let existing_len = tokio::fs::metadata(&args.output).await?.len();
+        if existing_len > 0 && existing_len < args.max_bytes {
+            let mut req = client.get(&args.url);
+            req = req.header("Range", format!("bytes={existing_len}-"));
+            let mut resp = req.send().await?.error_for_status()?;
+            if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+                let mut file = tokio::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&args.output)
+                    .await?;
+                let mut total = existing_len;
+                while let Some(chunk) = resp.chunk().await? {
+                    total = total.saturating_add(chunk.len() as u64);
+                    if total > args.max_bytes {
+                        bail!("resumed response exceeded configured byte limit");
+                    }
+                    file.write_all(&chunk).await?;
+                }
+                file.flush().await?;
+                info!(bytes=total, url=%args.url, "resumed record acquired");
+                return Ok(());
+            }
+        }
+    }
     let mut response = client.get(&args.url).send().await?.error_for_status()?;
     if response
         .content_length()
