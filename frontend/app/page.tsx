@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 type Work = {
   source_id: string;
@@ -38,12 +39,18 @@ type OverviewPayload = {
 const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 const nav = [
   { name: "Overview", href: "#overview", icon: "◫" },
+  { name: "Work explorer", href: "/works", icon: "▤" },
   { name: "Lineage explorer", href: "/lineage", icon: "⌘" },
   { name: "Language flows", href: "/languages", icon: "⇄" },
   { name: "Review candidates", href: "/reviews", icon: "✓" },
   { name: "Publication timeline", href: "/timeline", icon: "◷" },
   { name: "Compare works", href: "/compare", icon: "⇆" },
+  { name: "Attribution gaps", href: "/attribution", icon: "△" },
+  { name: "Relationship confidence", href: "/confidence", icon: "◈" },
   { name: "Dataset quality", href: "/quality", icon: "◉" },
+  { name: "Datasets", href: "/datasets", icon: "⛁" },
+  { name: "Methodology", href: "/methodology", icon: "§" },
+  { name: "Settings", href: "/settings", icon: "⚙" },
   { name: "Edition explorer", href: "/editions", icon: "▤" },
   { name: "Translator credits", href: "/translators", icon: "✦" },
 ];
@@ -126,14 +133,14 @@ export default function Home() {
         </div>
         <div className="section">RESEARCH</div>
         {nav.map((item, i) => (
-          <a
+          <Link
             className={i === 0 ? "active" : ""}
             href={item.href}
             key={item.name}
           >
             <span className="navicon">{item.icon}</span>
             {item.name}
-          </a>
+          </Link>
         ))}
         <div className="asideFoot">
           SOURCE SNAPSHOT{" "}
