@@ -60,6 +60,9 @@ function LineageContent() {
   const [kind, setKind] = useState("all");
   const [search, setSearch] = useState("");
   const [layout, setLayout] = useState("cose");
+  const [collapseEditions, setCollapseEditions] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [error, setError] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
@@ -130,12 +133,13 @@ function LineageContent() {
     );
     return (graph?.nodes ?? []).filter(
       (node) =>
-        connected.has(node.id) ||
-        (!visibleEdges.length &&
-          Boolean(search.trim()) &&
-          matchedNodeIds.has(node.id)),
+        (!collapseEditions || node.kind !== "edition") &&
+        (connected.has(node.id) ||
+          (!visibleEdges.length &&
+            Boolean(search.trim()) &&
+            matchedNodeIds.has(node.id))),
     );
-  }, [graph, matchedNodeIds, search, visibleEdges]);
+  }, [collapseEditions, graph, matchedNodeIds, search, visibleEdges]);
   const elements = useMemo<ElementDefinition[]>(() => {
     if (!graph) return [];
     return [
@@ -299,6 +303,60 @@ function LineageContent() {
     );
   }
 
+  function exportSVG() {
+    if (!cy.current) return;
+    const nodes = cy.current.nodes();
+    const edges = cy.current.edges();
+    const bb = cy.current.elements().boundingBox();
+    const pad = 40;
+    const w = Math.max(400, Math.round(bb.w + pad * 2));
+    const h = Math.max(300, Math.round(bb.h + pad * 2));
+    const ox = bb.x1 - pad;
+    const oy = bb.y1 - pad;
+    const edgeLines = edges
+      .map((e) => {
+        const s = e.source().position();
+        const t = e.target().position();
+        return `<line x1="${(s.x - ox).toFixed(1)}" y1="${(s.y - oy).toFixed(1)}" x2="${(t.x - ox).toFixed(1)}" y2="${(t.y - oy).toFixed(1)}" stroke="#64748b" stroke-width="1.2" opacity="0.7"/>`;
+      })
+      .join("");
+    const nodeCircles = nodes
+      .map((n) => {
+        const p = n.position();
+        const label = String(n.data("label") ?? n.id())
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;");
+        return `<g><circle cx="${(p.x - ox).toFixed(1)}" cy="${(p.y - oy).toFixed(1)}" r="8" fill="#8b9bff"/><text x="${(p.x - ox + 11).toFixed(1)}" y="${(p.y - oy + 4).toFixed(1)}" font-size="10" fill="#edf2f9">${label}</text></g>`;
+      })
+      .join("");
+    const svg = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="#090c12"/>${edgeLines}${nodeCircles}</svg>`;
+    downloadFile("literary-lineage.svg", svg, "image/svg+xml;charset=utf-8");
+  }
+
+  function highlightPath() {
+    if (!cy.current || !selected || !("kind" in selected)) return;
+    const node = cy.current.getElementById(selected.id);
+    if (node.empty()) return;
+    const hood = node.closedNeighborhood().union(node.closedNeighborhood().closedNeighborhood());
+    cy.current.elements().style("opacity", 0.2);
+    hood.style("opacity", 1);
+  }
+
+  function resetHighlight() {
+    cy.current?.elements().style("opacity", 1);
+  }
+
+  function toggleFullscreen() {
+    const el = container.current?.parentElement;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      void el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      void document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  }
+
   useEffect(() => {
     if (!container.current || !graph) return;
     const instance = cytoscape({
@@ -425,19 +483,37 @@ function LineageContent() {
           },
         },
       ] as unknown as cytoscape.StylesheetJson,
-      layout: {
-        name: layout,
-        animate: false,
-        fit: true,
-        padding: 36,
-        ...(layout === "cose"
-          ? {
-              nodeRepulsion: () => 5000,
-              idealEdgeLength: () => 90,
-              gravity: 0.18,
-            }
-          : {}),
-      } as cytoscape.LayoutOptions,
+      layout: (layout === "chronological" || layout === "language-cluster"
+        ? {
+            name: "preset",
+            animate: false,
+            fit: true,
+            padding: 36,
+            positions: (node: cytoscape.NodeSingular) => {
+              const idx = visibleNodes.findIndex((n) => n.id === node.id());
+              if (layout === "chronological") {
+                const col = node.data("kind") === "work" ? 0 : 1;
+                return { x: col * 360 + (idx % 5) * 30, y: idx * 36 };
+              }
+              const langs = (node.data("language") as string[] | undefined) ?? [];
+              const langKey = langs[0] ?? "other";
+              const bucket = [...langKey].reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 6;
+              return { x: bucket * 220 + (idx % 4) * 40, y: Math.floor(idx / 4) * 55 };
+            },
+          }
+        : {
+            name: layout,
+            animate: false,
+            fit: true,
+            padding: 36,
+            ...(layout === "cose"
+              ? {
+                  nodeRepulsion: () => 5000,
+                  idealEdgeLength: () => 90,
+                  gravity: 0.18,
+                }
+              : {}),
+          }) as cytoscape.LayoutOptions,
     });
     cy.current = instance;
     const updateEditionLabels = () => {
@@ -516,13 +592,28 @@ function LineageContent() {
               onChange={(event) => setLayout(event.target.value)}
             >
               <option value="cose">Force directed</option>
-              <option value="circle">Circular</option>
-              <option value="breadthfirst">Hierarchy</option>
               <option value="concentric">Radial</option>
+              <option value="breadthfirst">Hierarchy</option>
+              <option value="chronological">Chronological</option>
+              <option value="language-cluster">Language cluster</option>
+              <option value="circle">Circular</option>
             </select>
           </label>
           <button onClick={() => cy.current?.fit(undefined, 36)}>
             Fit graph
+          </button>
+          <button onClick={() => setCollapseEditions((v) => !v)}>
+            {collapseEditions ? "Expand editions" : "Collapse editions"}
+          </button>
+          <button onClick={highlightPath} disabled={!selected || !("kind" in selected)}>
+            2-hop path
+          </button>
+          <button onClick={resetHighlight}>Reset highlight</button>
+          <button onClick={() => setShowMinimap((v) => !v)}>
+            {showMinimap ? "Hide minimap" : "Show minimap"}
+          </button>
+          <button onClick={toggleFullscreen}>
+            {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           </button>
         </div>
       </header>
@@ -570,6 +661,7 @@ function LineageContent() {
               <button onClick={exportLineageJSON}>Export JSON</button>
               <button onClick={exportRelationshipCSV}>Export CSV</button>
               <button onClick={exportPNG}>Export PNG</button>
+              <button onClick={exportSVG}>Export SVG</button>
             </div>
           </div>
           <section
