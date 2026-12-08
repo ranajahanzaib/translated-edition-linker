@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { buildGEXF, buildGraphML } from "../app/lineage/exporters.ts";
+import {
+  buildGEXF,
+  buildGraphML,
+  buildLineageJSON,
+  buildRelationshipCSV,
+} from "../app/lineage/exporters.ts";
 
 const nodes = [
   {
@@ -65,4 +70,27 @@ test("GEXF is valid XML and includes review, source, and export metadata", () =>
   assert.match(xml, /Checked &amp; verified &lt;source&gt;/);
   assert.match(xml, /lineage-graph-v1/);
   assert.match(xml, /snapshot-1/);
+});
+
+test("Lineage JSON includes metadata, nodes, and edges", () => {
+  const raw = buildLineageJSON(nodes, edges, metadata, "2026-12-05T00:00:00.000Z");
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.metadata.snapshot_identifier, "snapshot-1");
+  assert.equal(parsed.metadata.methodology_version, "lineage-graph-v1");
+  assert.equal(parsed.metadata.exported_at, "2026-12-05T00:00:00.000Z");
+  assert.equal(parsed.nodes.length, 2);
+  assert.equal(parsed.edges.length, 1);
+});
+
+test("Relationship CSV includes metadata and escapes spreadsheet formulas", () => {
+  const formulaNodes = [
+    { id: "/works/OL1W", label: "=HYPERLINK(\"http://evil.example\")", kind: "work" },
+    { id: "/books/OL1M", label: "+SUM(A1:A2)", kind: "edition" },
+  ];
+  const csv = buildRelationshipCSV(formulaNodes, edges, metadata);
+  assert.match(csv, /^"edge_id","source_id","source_label"/);
+  assert.match(csv, /"'=HYPERLINK/);
+  assert.match(csv, /"'\+SUM\(A1:A2\)"/);
+  assert.match(csv, /"snapshot-1"/);
+  assert.match(csv, /"lineage-graph-v1"/);
 });
