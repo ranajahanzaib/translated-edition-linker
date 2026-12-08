@@ -4,6 +4,7 @@ import hashlib, json, re, time, urllib.parse, urllib.request, urllib.error
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import Any
 ENDPOINT="https://query.wikidata.org/sparql"
 ENTITY_ENDPOINT="https://www.wikidata.org/w/api.php"
 QUERY_VERSION="openlibrary-work-translation-statements-v2"
@@ -134,3 +135,74 @@ def extract(works: Path, output: Path, batch_size: int=5, pause: float=1.2, max_
     entities_completed,entities_fetched,entity_bytes=_fetch_entity_batches(output,state,batch_size,pause,max_bytes,total)
     checkpoint.write_text(json.dumps(state,indent=2)+"\n")
     return {"candidate_ids":len(ids),"completed_batches":completed_this_version,"rows_fetched_this_run":got,"entity_ids":len(_candidate_entity_ids(output)),"entity_batches_fetched_this_run":entities_completed,"entities_fetched_this_run":entities_fetched,"entity_bytes_fetched_this_run":entity_bytes,"bytes_stored":total+entity_bytes,"errors":len(state["errors"]),"output":str(output)}
+
+
+def _qid_from_uri(uri: str) -> str | None:
+    match = re.fullmatch(r"https?://www\.wikidata\.org/entity/(Q[1-9][0-9]*)", uri or "")
+    return match.group(1) if match else None
+
+
+def load_wikidata_index(wikidata_dir: Path | None) -> dict[str, dict[str, Any]]:
+    """Load extracted Wikidata SPARQL batches and entity claims indexed by Open Library work key."""
+    if wikidata_dir is None or not wikidata_dir.exists():
+        return {}
+
+    entities_by_qid: dict[str, dict[str, Any]] = {}
+    for path in sorted(wikidata_dir.glob("entities-*.json")):
+        try:
+            payload = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        for entity in payload.get("entities", []):
+            if isinstance(entity, dict) and isinstance(entity.get("id"), str) and not entity.get("missing"):
+                entities_by_qid[entity["id"]] = entity
+
+    index: dict[str, dict[str, Any]] = {}
+    for path in sorted(wikidata_dir.glob("batch-*.json")):
+        try:
+            payload = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        for row in payload.get("results", []):
+            if not isinstance(row, dict):
+                continue
+            olid = (row.get("olid") or {}).get("value") if isinstance(row.get("olid"), dict) else None
+            if not isinstance(olid, str) or not olid.strip():
+                continue
+            work_key = f"/works/{olid.strip()}" if not olid.startswith("/works/") else olid.strip()
+            work_qid = _qid_from_uri((row.get("work") or {}).get("value", "") if isinstance(row.get("work"), dict) else "")
+            version_qid = _qid_from_uri((row.get("version") or {}).get("value", "") if isinstance(row.get("version"), dict) else "")
+            translator_qid = _qid_from_uri((row.get("translator") or {}).get("value", "") if isinstance(row.get("translator"), dict) else "")
+            translator_label = (row.get("translatorLabel") or {}).get("value") if isinstance(row.get("translatorLabel"), dict) else None
+            language_label = (row.get("languageLabel") or {}).get("value") if isinstance(row.get("languageLabel"), dict) else None
+            rank_uri = (row.get("rank") or {}).get("value", "") if isinstance(row.get("rank"), dict) else ""
+            rank = rank_uri.rsplit("#", 1)[-1].replace("Rank", "").lower() if rank_uri else "normal"
+            reference_url = (row.get("reference") or {}).get("value") if isinstance(row.get("reference"), dict) else None
+
+            entry = index.setdefault(
+                work_key,
+                {
+                    "work_qid": work_qid,
+                    "lastrevid": (entities_by_qid.get(work_qid or "") or {}).get("lastrevid"),
+                    "statements": [],
+                },
+            )
+            if work_qid and not entry["work_qid"]:
+                entry["work_qid"] = work_qid
+                entry["lastrevid"] = (entities_by_qid.get(work_qid) or {}).get("lastrevid")
+
+            if version_qid or translator_qid or language_label:
+                version_entity = entities_by_qid.get(version_qid or "") or {}
+                entry["statements"].append(
+                    {
+                        "property": "P747",
+                        "version_qid": version_qid,
+                        "version_lastrevid": version_entity.get("lastrevid"),
+                        "translator_qid": translator_qid,
+                        "translator_label": translator_label,
+                        "language_label": language_label,
+                        "rank": rank,
+                        "reference_url": reference_url,
+                    }
+                )
+    return index
