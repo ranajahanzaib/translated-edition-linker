@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -128,8 +129,16 @@ func main() {
 }
 func NewHandler(api API) http.Handler {
 	r := chi.NewRouter()
+	var requestCount atomic.Int64
+	limiter := newRateLimiter(120, time.Minute)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			requestCount.Add(1)
+			if !limiter.allow(clientIP(req)) {
+				w.Header().Set("Retry-After", "60")
+				write(w, http.StatusTooManyRequests, map[string]any{"error": "rate limit exceeded"})
+				return
+			}
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			origin := req.Header.Get("Origin")
 			if isLoopbackOrigin(origin) {
@@ -154,10 +163,12 @@ func NewHandler(api API) http.Handler {
 		write(w, 200, map[string]any{"status": "ready", "records": len(api.works), "snapshot": api.snapshot})
 	})
 	registerDatasetRoutes(r, api)
+	root := r
 	r.Route("/api/v1", func(r chi.Router) {
 		api.registerReviewRoutes(r)
 		registerAnalyticsExportRoutes(r, api)
 		registerLanguageFlowExportRoute(r, api)
+		registerExtendedRoutes(r, root, api, &requestCount)
 		r.Get("/languages/flows", func(w http.ResponseWriter, _ *http.Request) { write(w, 200, languageFlows(api)) })
 		r.Get("/languages/matrix", func(w http.ResponseWriter, _ *http.Request) { write(w, 200, languageFlows(api)) })
 		r.Get("/graph", func(w http.ResponseWriter, q *http.Request) {
@@ -470,7 +481,9 @@ func NewHandler(api API) http.Handler {
 			}
 			filtered := filter(api.works, q.URL.Query().Get("q"))
 			offset := 0
-			if v := q.URL.Query().Get("offset"); v != "" {
+			if c := q.URL.Query().Get("cursor"); c != "" {
+				offset = min(decodeCursor(c), len(filtered))
+			} else if v := q.URL.Query().Get("offset"); v != "" {
 				n, e := strconv.Atoi(v)
 				if e != nil || n < 0 || n > len(filtered) {
 					write(w, 400, map[string]any{"error": "invalid offset"})
@@ -479,7 +492,11 @@ func NewHandler(api API) http.Handler {
 				offset = n
 			}
 			end := min(offset+limit, len(filtered))
-			write(w, 200, map[string]any{"data": filtered[offset:end], "total": len(filtered), "nextOffset": func() any {
+			var nextCursor any
+			if end < len(filtered) {
+				nextCursor = encodeCursor(end)
+			}
+			write(w, 200, map[string]any{"data": filtered[offset:end], "total": len(filtered), "next_cursor": nextCursor, "nextOffset": func() any {
 				if end < len(filtered) {
 					return end
 				}
