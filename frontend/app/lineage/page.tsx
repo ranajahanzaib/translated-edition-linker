@@ -8,7 +8,13 @@ import cytoscape, {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { buildGEXF, buildGraphML, type ExportMetadata } from "./exporters";
+import {
+  buildGEXF,
+  buildGraphML,
+  buildLineageJSON,
+  buildRelationshipCSV,
+  type ExportMetadata,
+} from "./exporters";
 
 type Node = { id: string; label: string; kind: string; language?: string[] };
 type Edge = {
@@ -272,6 +278,24 @@ function LineageContent() {
       "literary-lineage.gexf",
       buildGEXF(visibleNodes, visibleEdges, exportMetadata()),
       "application/gexf+xml;charset=utf-8",
+    );
+  }
+
+  function exportLineageJSON() {
+    if (!graph) return;
+    downloadFile(
+      "literary-lineage.json",
+      buildLineageJSON(visibleNodes, visibleEdges, exportMetadata()),
+      "application/json;charset=utf-8",
+    );
+  }
+
+  function exportRelationshipCSV() {
+    if (!graph) return;
+    downloadFile(
+      "literary-lineage-relationships.csv",
+      buildRelationshipCSV(visibleNodes, visibleEdges, exportMetadata()),
+      "text/csv;charset=utf-8",
     );
   }
 
@@ -543,6 +567,8 @@ function LineageContent() {
               <button onClick={exportCSV}>Export CSV</button>
               <button onClick={exportGraphML}>Export GraphML</button>
               <button onClick={exportGEXF}>Export GEXF</button>
+              <button onClick={exportLineageJSON}>Export JSON</button>
+              <button onClick={exportRelationshipCSV}>Export CSV</button>
               <button onClick={exportPNG}>Export PNG</button>
             </div>
           </div>

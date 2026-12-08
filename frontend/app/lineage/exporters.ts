@@ -91,3 +91,70 @@ export function buildGEXF(
     .join("");
   return `<?xml version="1.0" encoding="UTF-8"?><gexf xmlns="http://gexf.net/1.3" version="1.3"><meta lastmodifieddate="${xmlEscape(modifiedDate)}"><creator>Literary Lineage</creator><description>${xmlEscape(JSON.stringify(metadata))}</description></meta><graph mode="static" defaultedgetype="directed"><attributes class="node" mode="static"><attribute id="source_id" title="source_id" type="string"/><attribute id="kind" title="kind" type="string"/><attribute id="language" title="language" type="string"/></attributes><attributes class="edge" mode="static"><attribute id="relationship" title="relationship" type="string"/><attribute id="review_status" title="review_status" type="string"/><attribute id="source_id" title="source_id" type="string"/><attribute id="target_id" title="target_id" type="string"/><attribute id="evidence" title="evidence" type="string"/></attributes><nodes>${nodeXML}</nodes><edges>${edgeXML}</edges></graph></gexf>`;
 }
+
+function csvSafeCell(value: unknown): string {
+  const raw = String(value ?? "").replace(/\r?\n/g, " ");
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+export function buildLineageJSON(
+  nodes: ExportNode[],
+  edges: ExportEdge[],
+  metadata: ExportMetadata,
+  exportedAt = new Date().toISOString(),
+) {
+  return JSON.stringify(
+    {
+      metadata: {
+        ...metadata,
+        exported_at: exportedAt,
+      },
+      nodes,
+      edges,
+    },
+    null,
+    2,
+  );
+}
+
+export function buildRelationshipCSV(
+  nodes: ExportNode[],
+  edges: ExportEdge[],
+  metadata: ExportMetadata,
+) {
+  const labels = new Map(nodes.map((node) => [node.id, node.label]));
+  const header = [
+    "edge_id",
+    "source_id",
+    "source_label",
+    "target_id",
+    "target_label",
+    "relationship",
+    "review_status",
+    "evidence",
+    "source_dataset",
+    "snapshot_identifier",
+    "snapshot_date",
+    "methodology_version",
+  ];
+  const rows = edges.map((edge) =>
+    [
+      edge.id,
+      edge.source,
+      labels.get(edge.source) ?? "",
+      edge.target,
+      labels.get(edge.target) ?? "",
+      edge.relationship,
+      edge.status,
+      JSON.stringify(edge.evidence ?? []),
+      metadata.source_dataset,
+      metadata.snapshot_identifier ?? "",
+      metadata.snapshot_date ?? "",
+      metadata.methodology_version,
+    ]
+      .map(csvSafeCell)
+      .join(","),
+  );
+  return [header.map(csvSafeCell).join(","), ...rows].join("\n") + "\n";
+}
